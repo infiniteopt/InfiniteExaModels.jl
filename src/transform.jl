@@ -8,14 +8,12 @@ function _build_base_iterators(
     # build the iterator for each group of infinite parameters
     for group in prefs # group will either be singular ref or a vector of refs
         # generate all the symbols for created named tuples
+        alias = Symbol("ip$(first(group).raw_index)")
+        exa_group_var = ExaModels.DataSource()[alias]
         for pref in group
-            data.param_alias[pref] = if group isa Vector
-                Symbol("dp$(pref.raw_index)$(pref.param_index)")
-            else
-                Symbol("ip$(pref.raw_index)")
-            end
+            data.param_alias[pref] = alias
+            data.var_to_grouped_var[pref] = exa_group_var
         end
-        aliases = map(pref -> data.param_alias[pref], group)
         itr_sym = Symbol("group_idx$(length(data.group_alias)+1)")
         push!(data.group_alias, itr_sym)
         # setup the supports (discretization points)
@@ -28,7 +26,7 @@ function _build_base_iterators(
             data.support_to_index[group_idx, s] = i
         end
         # create the iterator which is a vector of named tuples
-        itr = [(; itr_sym => i, zip(aliases, s)...) for (i, s) in enumerate(supps)]
+        itr = [(; itr_sym => i, alias => s) for (i, s) in enumerate(supps)]
         # add the iterator to `data` and other helpful metadata
         push!(data.base_itrs, itr)
         push!(data.support_labels, labels)
@@ -441,8 +439,11 @@ function _map_variable(vref, ::Type{InfiniteOpt.SemiInfiniteVariableIndex}, data
     ivar, _ = data.semivar_info[vref]
     return ivar[idx_pars...]
 end
-function _map_variable(vref, ::Type{<:InfiniteOpt.InfiniteParameterIndex}, data)
+function _map_variable(vref, ::Type{<:InfiniteOpt.IndependentParameterIndex}, data)
     return ExaModels.DataSource()[data.param_alias[vref]]
+end
+function _map_variable(vref, ::Type{<:InfiniteOpt.DependentParameterIndex}, data)
+    return ExaModels.DataSource()[data.param_alias[vref]][vref.param_index]
 end
 function _map_variable(vref, ::Type{InfiniteOpt.FiniteParameterIndex}, data)
     return data.param_mappings[vref][1]
@@ -834,10 +835,10 @@ function _make_measure_itr(mdata, data)
     coeffs = InfiniteOpt.coefficients(mdata) .* w.(supps)
     prefs = InfiniteOpt.parameter_refs(mdata) # either a single ref or a vector of refs
     group = InfiniteOpt.parameter_group_int_index(first(prefs))
-    @assert length(prefs) == length(first(data.base_itrs[group])) - 1 # we don't allow partially measured dependent parameters
+    p_alias = data.param_alias[first(prefs)]
+    @assert length(prefs) == length(first(data.base_itrs[group])[p_alias]) # we don't allow partially measured dependent parameters
     alias = data.group_alias[group]
-    aliases = map(p -> data.param_alias[p], prefs)
-    return [(; :c => c, alias => data.support_to_index[group, s], zip(aliases, s)...) for (c, s) in zip(coeffs, supps)]
+    return [(; :c => c, alias => data.support_to_index[group, s], p_alias => s) for (c, s) in zip(coeffs, supps)]
 end
 
 # Does an expression contain vref? (TODO: make this more efficient)

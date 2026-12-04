@@ -34,7 +34,7 @@ struct ExaMappingData
     # Point variable info
     point_indicies::Dict{InfiniteOpt.GeneralVariableRef, Tuple}
     # Finite template constraint metadata
-    var_to_grouped_var::Dict{InfiniteOpt.GeneralVariableRef, Union{ExaModels.Variable, ExaModels.Parameter}}
+    var_to_grouped_var::Dict{InfiniteOpt.GeneralVariableRef, Any}
     
     # Default constructor
     function ExaMappingData()
@@ -57,7 +57,7 @@ struct ExaMappingData
                 }
             }(),
             Dict{InfiniteOpt.GeneralVariableRef, Tuple}(),
-            Dict{InfiniteOpt.GeneralVariableRef, Union{ExaModels.Variable, ExaModels.Parameter}}()
+            Dict{InfiniteOpt.GeneralVariableRef, Any}()
         )
     end
 end

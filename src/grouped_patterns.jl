@@ -113,6 +113,8 @@ end
 function _get_grouped_idx(vref::InfiniteOpt.GeneralVariableRef, data::ExaMappingData)
     if vref.index_type in (InfiniteOpt.SemiInfiniteVariableIndex, InfiniteOpt.PointVariableIndex)
         vref = InfiniteOpt.infinite_variable_ref(vref)
+    elseif vref.index_type == InfiniteOpt.DependentParameterIndex
+        return vref.param_index
     end
     em_var = data[vref]
     grouped_var = data.var_to_grouped_var[vref]
@@ -123,8 +125,8 @@ end
 # TODO: possible take in idx counters as input to avoid clashing (for sums)
 function _process_grouped_expression(
     expr::JuMP.AbstractJuMPScalar,
-    vref_lists,#::Vector{Vector{InfiniteOpt.GeneralVariableRef}},
-    const_lists,#::Vector{Vector{Float64}},
+    vref_lists,
+    const_lists,
     data::ExaMappingData
     )
     # determine which vrefs and consts change across the array

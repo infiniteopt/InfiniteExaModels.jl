@@ -23,7 +23,7 @@
     data = ExaMappingData()
     # test building up supports
     @testset "_build_base_iterators" begin
-        @test InfiniteExaModels._build_base_iterators(data, m) isa Nothing
+        @test InfiniteExaModels._build_base_iterators(c, data, m) isa Nothing
         @test length(data.base_itrs) == 2
         @test sum(data.has_internal_supps) == 1
     end
@@ -243,5 +243,5 @@ end
     @variable(model, y, Infinite(x))
     @objective(model, Min, expect(sum(@force_nonlinear((y + x[i])^2) for i in 1:4), x))
     @constraint(model, [i = 1:3], x[i] + x[i + 1] - y <= 2)
-    @test ExaModel(model) isa ExaModel
+    @test ipopt(ExaModel(model), print_level = 0).status == :first_order
 end

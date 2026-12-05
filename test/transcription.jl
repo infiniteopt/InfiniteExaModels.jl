@@ -243,5 +243,6 @@ end
     @variable(model, y, Infinite(x))
     @objective(model, Min, expect(sum(@force_nonlinear((y + x[i])^2) for i in 1:4), x))
     @constraint(model, [i = 1:3], x[i] + x[i + 1] - y <= 2)
+    @constraint(model, y - x[3] >= -50)
     @test ipopt(ExaModel(model), print_level = 0).status == :first_order
 end

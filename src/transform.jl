@@ -725,22 +725,15 @@ function _add_derivative_approximations(
         # gather basic info
         method = InfiniteOpt.derivative_method(drefs[1])
         pref_group = InfiniteOpt.parameter_group_int_index(pref)
-        # get the supports and sort them
-        raw_supps = data.supports[pref_group]
+        # get the supports
+        @assert pref.index_type == InfiniteOpt.IndependentParameterIndex
+        supps = data.supports[pref_group]
         base_itr = data.base_itrs[pref_group]
-        if raw_supps isa Vector{Float64} # we have a independent parameter (the supports are sorted already)
-            supps = raw_supps
-            srt_itr = base_itr
-        else
-            srt_idxs = sortperm(raw_supps, by = s -> s[pref.param_index])
-            supps = raw_supps[srt_idxs]
-            srt_itr = base_itr[srt_idxs]
-        end
         # collect the expression data
         idxs, arg_itrs... = InfiniteOpt.derivative_expr_data(drefs[1], order, supps, method)
         # make the iterator
         aliases = Tuple(Symbol("d_arg$i") for i in eachindex(arg_itrs))
-        pref_itr = [(; srt_itr[i]..., zip(aliases, args)...) for (i, args...) in zip(idxs, arg_itrs...)]
+        pref_itr = [(; base_itr[i]..., zip(aliases, args)...) for (i, args...) in zip(idxs, arg_itrs...)]
         itrs = Any[g == pref_group ? pref_itr : data.base_itrs[g] for g in group_idxs]
         push!(
             itrs, 

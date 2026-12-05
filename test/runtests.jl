@@ -1,5 +1,5 @@
 using Test, InfiniteOpt, InfiniteExaModels, MadNLP, NLPModelsIpopt
-using ExaModels, Ipopt, Suppressor, NLPModels, Distributions
+using ExaModels, Ipopt, Suppressor, NLPModels, Distributions, LinearAlgebra
 
 # Global test functions
 my_f(x) = x^2

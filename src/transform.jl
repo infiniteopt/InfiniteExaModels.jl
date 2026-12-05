@@ -1,5 +1,6 @@
 # Create the support iterators for each infinite parameter group and add to the mapping data
 function _build_base_iterators(
+    core::ExaModels.ExaCore,
     data::ExaMappingData,
     inf_model::InfiniteOpt.InfiniteModel
     )
@@ -8,26 +9,35 @@ function _build_base_iterators(
     # build the iterator for each group of infinite parameters
     for group in prefs # group will either be singular ref or a vector of refs
         # generate all the symbols for created named tuples
-        alias = Symbol("ip$(first(group).raw_index)")
-        exa_group_var = ExaModels.DataSource()[alias]
-        for pref in group
-            data.param_alias[pref] = alias
-            data.var_to_grouped_var[pref] = exa_group_var
-        end
         itr_sym = Symbol("group_idx$(length(data.group_alias)+1)")
         push!(data.group_alias, itr_sym)
         # setup the supports (discretization points)
         InfiniteOpt.add_generative_supports(first(group))
         supp_dict = InfiniteOpt.core_object(first(group)).supports
-        supps = keys(supp_dict)
+        supps = collect(keys(supp_dict))
         labels = [supp_dict[s] for s in supps]
         group_idx = length(data.group_alias)
         for (i, s) in enumerate(supps)
             data.support_to_index[group_idx, s] = i
         end
         # create the iterator which is a vector of named tuples
-        itr = [(; itr_sym => i, alias => s) for (i, s) in enumerate(supps)]
+        if group isa Vector # dependent parameters
+            # store supports values as a parameter to support grouping
+            supp_matrix = InfiniteOpt.supports(group)
+            core, p = ExaModels.add_par(core, supp_matrix')
+            itr = [(; itr_sym => i) for i in 1:length(supps)]
+            for pref in group
+                data.var_to_grouped_var[pref] = p
+            end
+        else # independent parameters
+            # store supports in the iterator
+            alias = Symbol("ip$(first(group).raw_index)")
+            data.param_alias[group] = alias
+            itr = [(; itr_sym => i, alias => s) for (i, s) in enumerate(supps)]
+        end
         # add the iterator to `data` and other helpful metadata
+        push!(data.supports, supps)
+        push!(data.support_dims, length(group))
         push!(data.base_itrs, itr)
         push!(data.support_labels, labels)
         push!(data.has_internal_supps, InfiniteOpt.has_internal_supports(first(group)))
@@ -217,17 +227,16 @@ function _add_parameter_functions(
     end
     # add each group of parameter functions to the ExaCore
     for (group_idxs, group_pfrefs) in group_to_pfrefs
-        itrs = map(i -> data.base_itrs[i], group_idxs)
-        dims = Tuple(length(itr) for itr in itrs)
+        supps = map(i -> data.supports[i], group_idxs)
+        dims = Tuple(length(s) for s in supps)
         core, ex_pars = ExaModels.add_par(core, dims..., length(group_pfrefs))
         offset = ex_pars.offset
         for pfref in group_pfrefs
             pfunc = InfiniteOpt.core_object(pfref)
-            lin_idxs = LinearIndices(dims)
-            vals = Vector{Float64}(undef, length(lin_idxs))
-            for i in Iterators.product(itrs...)
-                supp = [s for nt in i for s in Iterators.drop(values(nt), 1)]
-                vals[lin_idxs[first.(i)...]] = pfunc(supp)
+            vals = Vector{Float64}(undef, prod(dims))
+            for (lin_idx, i) in enumerate(Iterators.product(supps...))
+                supp = [s for nt in i for s in nt]
+                vals[lin_idx] = pfunc(supp)
             end
             copyto!(@view(core.θ[offset+1:offset+length(vals)]), vals)
             data.param_mappings[pfref] = ExaModels.Parameter(dims, length(vals), offset, nothing)
@@ -389,6 +398,14 @@ function _index_params(
 end
 function _index_params(
     vref::InfiniteOpt.GeneralVariableRef,
+    ::Type{InfiniteOpt.DependentParameterIndex},
+    data::ExaMappingData
+    )
+    group = InfiniteOpt.parameter_group_int_index(vref)
+    return (ExaModels.DataSource()[data.group_alias[group]],)
+end
+function _index_params(
+    vref::InfiniteOpt.GeneralVariableRef,
     type,
     data::ExaMappingData
     )
@@ -443,7 +460,9 @@ function _map_variable(vref, ::Type{<:InfiniteOpt.IndependentParameterIndex}, da
     return ExaModels.DataSource()[data.param_alias[vref]]
 end
 function _map_variable(vref, ::Type{<:InfiniteOpt.DependentParameterIndex}, data)
-    return ExaModels.DataSource()[data.param_alias[vref]][vref.param_index]
+    par = data.var_to_grouped_var[vref]
+    itr_sym = data.group_alias[InfiniteOpt.parameter_group_int_index(vref)]
+    return par[ExaModels.DataSource()[itr_sym], vref.param_index]
 end
 function _map_variable(vref, ::Type{InfiniteOpt.FiniteParameterIndex}, data)
     return data.param_mappings[vref][1]
@@ -511,7 +530,7 @@ end
 
 # Check if NamedTuple iterator respects the restriction
 function _support_in_restriction(restriction, itr, data)
-    supp = [itr[data.param_alias[p]] for p in restriction.parameter_refs]
+    supp = [data.supports[i][itr[data.group_alias[i]]] for i in restriction.group_int_idxs]
     return restriction(supp)
 end
 
@@ -706,20 +725,15 @@ function _add_derivative_approximations(
         # gather basic info
         method = InfiniteOpt.derivative_method(drefs[1])
         pref_group = InfiniteOpt.parameter_group_int_index(pref)
-        # sort the base support iterator 
-        p_alias = data.param_alias[pref]
+        # get the supports
+        @assert pref.index_type == InfiniteOpt.IndependentParameterIndex
+        supps = data.supports[pref_group]
         base_itr = data.base_itrs[pref_group]
-        if length(first(base_itr)) == 2 # we have a independent parameter (the supports are sorted already)
-            srt_itr = base_itr
-        else # we have a dependent parameter (supports are not sorted)
-            srt_itr = sort(base_itr, by = p -> p[p_alias])
-        end
         # collect the expression data
-        supps = map(p -> p[p_alias], srt_itr)
         idxs, arg_itrs... = InfiniteOpt.derivative_expr_data(drefs[1], order, supps, method)
         # make the iterator
         aliases = Tuple(Symbol("d_arg$i") for i in eachindex(arg_itrs))
-        pref_itr = [(; srt_itr[i]..., zip(aliases, args)...) for (i, args...) in zip(idxs, arg_itrs...)]
+        pref_itr = [(; base_itr[i]..., zip(aliases, args)...) for (i, args...) in zip(idxs, arg_itrs...)]
         itrs = Any[g == pref_group ? pref_itr : data.base_itrs[g] for g in group_idxs]
         push!(
             itrs, 
@@ -835,10 +849,14 @@ function _make_measure_itr(mdata, data)
     coeffs = InfiniteOpt.coefficients(mdata) .* w.(supps)
     prefs = InfiniteOpt.parameter_refs(mdata) # either a single ref or a vector of refs
     group = InfiniteOpt.parameter_group_int_index(first(prefs))
-    p_alias = data.param_alias[first(prefs)]
-    @assert length(prefs) == length(first(data.base_itrs[group])[p_alias]) # we don't allow partially measured dependent parameters
+    @assert length(prefs) == data.support_dims[group] # we don't allow partially measured dependent parameters
     alias = data.group_alias[group]
-    return [(; :c => c, alias => data.support_to_index[group, s], p_alias => s) for (c, s) in zip(coeffs, supps)]
+    if haskey(data.param_alias, first(prefs))
+        p_alias = data.param_alias[first(prefs)]
+        return [(; :c => c, alias => data.support_to_index[group, s], p_alias => s) for (c, s) in zip(coeffs, supps)]
+    else
+        return [(; :c => c, alias => data.support_to_index[group, s]) for (c, s) in zip(coeffs, supps)]
+    end
 end
 
 # Does an expression contain vref? (TODO: make this more efficient)
@@ -1057,7 +1075,7 @@ function build_exa_core!(
     if print_build_info
         @info "Starting to build ExaCore from InfiniteModel by processing infinite parameters."
     end
-    _build_base_iterators(data, inf_model)
+    _build_base_iterators(core, data, inf_model)
     # add the variables and appropriate mappings
     if print_build_info
         @info "Adding parameters and variables to the ExaCore."

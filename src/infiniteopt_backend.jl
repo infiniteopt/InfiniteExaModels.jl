@@ -19,7 +19,9 @@ struct ExaMappingData
     # Helpful metadata
     param_alias::Dict{InfiniteOpt.GeneralVariableRef, Symbol}
     group_alias::Vector{Symbol}
+    support_dims::Vector{Int}
     base_itrs::Vector{Any}
+    supports::Vector{Any}
     support_labels::Vector{Vector{Set{DataType}}}
     has_internal_supps::Vector{Bool}
     support_to_index::Dict{Tuple{Int, Union{Float64, Vector{Float64}}}, Int}
@@ -45,6 +47,8 @@ struct ExaMappingData
             Dict{InfiniteOpt.GeneralVariableRef, ExaModels.Parameter}(),
             Dict{InfiniteOpt.GeneralVariableRef, Symbol}(),
             Symbol[],
+            Int[],
+            [],
             [],
             Vector{Set{DataType}}[],
             Bool[],
@@ -295,13 +299,13 @@ end
 # Extract the supports for a given variable/constraint reference
 function _get_supports(ref, pref_vt, backend)
     group_idxs = InfiniteOpt.parameter_group_int_indices(ref)
-    itrs = map(i -> backend.data.base_itrs[i], group_idxs)
-    dims = length.(itrs)
+    supp_list = map(i -> backend.data.supports[i], group_idxs)
+    dims = length.(supp_list)
     SuppType = typeof(Tuple(zeros(length(pref_vt)), pref_vt))
     supps = Array{SuppType, length(dims)}(undef, dims...)
-    for i in Iterators.product(itrs...)
-        supp = [s for nt in i for s in Iterators.drop(values(nt), 1)]
-        supps[first.(i)...] = Tuple(supp, pref_vt)
+    for (i, t_supp) in enumerate(Iterators.product(supp_list...))
+        supp = [s for nt in t_supp for s in nt]
+        supps[i] = Tuple(supp, pref_vt)
     end
     return supps
 end
@@ -588,11 +592,11 @@ function InfiniteOpt.update_start_value(
     group_idxs = InfiniteOpt.parameter_group_int_indices(gvref)
     prefs = InfiniteOpt.raw_parameter_refs(gvref)
     pf = InfiniteOpt.ParameterFunction(value, prefs, group_idxs)
-    itrs = map(i -> data.base_itrs[i], group_idxs)
-    len = prod(length(itr) for itr in itrs)
+    supp_list = map(i -> data.supports[i], group_idxs)
+    len = prod(length(s) for s in supp_list)
     start = Vector{Float64}(undef, len)
-    for (lin_idx, i) in enumerate(Iterators.product(itrs...))
-        supp = [s for nt in i for s in Iterators.drop(values(nt), 1)]
+    for (lin_idx, i) in enumerate(Iterators.product(supp_list...))
+        supp = [s for nt in i for s in nt]
         start[lin_idx] = pf(supp)
     end
     var = data[gvref]

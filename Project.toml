@@ -23,7 +23,7 @@ InfiniteExaModelsMadNLP = "MadNLP"
 ExaModels = "0.12, 0.14, 0.15"
 InfiniteOpt = "0.6"
 JuMP = "1.15"
-MadNLP = "0.9, 0.10, 0.11"
+MadNLP = "0.9, 0.10, 0.11, 0.12"
 MathOptInterface = "1.19"
 NLPModels = "0.21"
 NLPModelsIpopt = "0.10, 0.11"
@@ -39,7 +39,6 @@ NLPModelsIpopt = "f4238b75-b362-5c4c-b852-0801c9a21d71"
 Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
 Suppressor = "fd094767-a336-5f1f-9728-57cf17d0bbfb"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
-
 
 [targets]
 test = ["Test", "MadNLP", "NLPModelsIpopt", "Pkg", "Ipopt", "Suppressor", "Distributions", "LinearAlgebra"]

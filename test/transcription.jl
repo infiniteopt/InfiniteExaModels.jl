@@ -240,7 +240,7 @@ end
 @testset "Dependent Infinite Parameters" begin
     model = InfiniteModel()
     @infinite_parameter(model, x[1:4] ~ MvNormal(zeros(4), I), num_supports = 3)
-    @variable(model, y, Infinite(x))
+    @variable(model, y, Infinite(x), start = x -> prod(x))
     @objective(model, Min, expect(sum(@force_nonlinear((y + x[i])^2) for i in 1:4), x))
     @constraint(model, [i = 1:3], x[i] + x[i + 1] - y <= 2)
     @constraint(model, y - x[3] >= -50)

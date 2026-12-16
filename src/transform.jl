@@ -80,29 +80,28 @@ function _get_variable_bounds_and_start(
     return lb, ub, start
 end
 # At least one bound/start is a function
-function _get_variable_bounds_and_start(info::JuMP.VariableInfo, itrs)
+function _get_variable_bounds_and_start(info::JuMP.VariableInfo, supp_list)
     # set up the collection arrays
-    dims = Tuple(length(itr) for itr in itrs)
-    lin_idxs = LinearIndices(dims)
-    lb = fill(-Inf, length(lin_idxs))
-    ub = fill(Inf, length(lin_idxs))
-    start = fill(0.0, length(lin_idxs))
+    n_vars = prod(length(s) for s in supp_list)
+    lb = fill(-Inf, n_vars)
+    ub = fill(Inf, n_vars)
+    start = fill(0.0, n_vars)
     # iterate over all support combinations and fill in the arrays
-    for i in Iterators.product(itrs...)
-        supp = [s for nt in i for s in Iterators.drop(values(nt), 1)]
+    for (lin_idx, i) in enumerate(Iterators.product(supp_list...))
+        supp = [s for nt in i for s in nt]
         if info.has_fix
             val = _process_value(info.fixed_value, supp)
-            lb[lin_idxs[first.(i)...]] = val
-            ub[lin_idxs[first.(i)...]] = val
+            lb[lin_idx] = val
+            ub[lin_idx] = val
         end
         if info.has_lb
-            lb[lin_idxs[first.(i)...]] = _process_value(info.lower_bound, supp)
+            lb[lin_idx] = _process_value(info.lower_bound, supp)
         end
         if info.has_ub
-            ub[lin_idxs[first.(i)...]] = _process_value(info.upper_bound, supp)
+            ub[lin_idx] = _process_value(info.upper_bound, supp)
         end
         if info.has_start
-            start[lin_idxs[first.(i)...]] = _process_value(info.start, supp)
+            start[lin_idx] = _process_value(info.start, supp)
         end
     end
     return lb, ub, start
@@ -182,14 +181,14 @@ function _add_infinite_variables(
     end
     # add each group of variables in group_to_vrefs to the ExaCore
     for (group_idxs, vrefs) in group_to_vrefs
-        itrs = map(i -> data.base_itrs[i], group_idxs)
-        dims = Tuple(length(itr) for itr in itrs)
+        supp_list = map(i -> data.supports[i], group_idxs)
+        dims = Tuple(length(s) for s in supp_list)
         core, ex_vars = ExaModels.add_var(core, dims..., length(vrefs), name = Val(:infvar))
         offset = ex_vars.offset
         for vref in vrefs
             info = InfiniteOpt.core_object(vref).info # JuMP.VariableInfo
             _ensure_continuous(info)
-            lb, ub, start = _get_variable_bounds_and_start(info, itrs)
+            lb, ub, start = _get_variable_bounds_and_start(info, supp_list)
             vname = _get_name(vref, vref in drefs ? "deriv" : "infvar")
             data.infvar_mappings[vref] = ExaModels.Variable(dims, length(lb), offset, vname, nothing)
             copyto!(@view(core.lvar[offset+1:offset+length(lb)]), lb)

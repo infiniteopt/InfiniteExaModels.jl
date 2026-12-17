@@ -33,13 +33,15 @@ model = InfiniteModel(ExaTranscriptionBackend(IpoptSolver))
 ```
 
 ### GPU Usage
-Typical GPU workflows will use [MadNLP](https://github.com/MadNLP/MadNLP.jl), [CUDA](https://github.com/JuliaGPU/CUDA.jl]), 
-and [CUDss](https://github.com/exanauts/CUDSS.jl) (a compatible Nvidia GPU is required):
+Typical GPU workflows will use one of [MadNLP](https://github.com/MadNLP/MadNLP.jl)'s GPU solvers (see 
+[installation guide](https://madsuite.org/MadNLP.jl/dev/installation/)). For instance, to use an NVIDIA GPU
+we would call:
 ```julia
-using InfiniteOpt, InfiniteExaModels, MadNLP, CUDA # be sure to install CUDSS first as well
+using InfiniteOpt, InfiniteExaModels, CuMadNLP, CUDA # be sure to install CUDSS first as well
 
 model = InfiniteModel(ExaTranscriptionBackend(MadNLPSolver, backend = CUDABackend()))
 ```
+Other types of GPU will require that a different `backend` be specified, see the [ExaModels GPU tutorial](https://madsuite.org/ExaModels.jl/stable/gpu/) for more details.
 
 ### Supported Formulations and Performance Recommendations
 InfiniteExaModels supports continuous nonlinear programs with scalar constraints (i.e., no vector constraints).
